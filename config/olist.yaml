@@ -1,0 +1,15 @@
+nom: olist
+fichier: data/processed/ventes_olist.csv
+separateur: ','
+format_date: '%Y-%m-%d %H:%M:%S'
+colonnes: {id_commande: order_id, id_client: customer_unique_id, date_commande: order_purchase_timestamp,
+  montant: price, id_produit: product_id, categorie: category, region: customer_state,
+  statut: order_status, frais_port: freight_value, mode_paiement: payment_type, nb_echeances: payment_installments,
+  note_avis: review_score, date_livraison: order_delivered_customer_date, date_livraison_estimee: order_estimated_delivery_date}
+statuts:
+  livree: [delivered]
+  echouee: [canceled, unavailable]
+nom_affiche: olist
+couleur: '#d98390'
+devise: R$
+logo: data/entreprises/olist/logo.png
