@@ -45,3 +45,11 @@ Base : `data/processed/pivot.db` (SQLite). Données sources : Olist Brazilian E-
 ## Points d'attention
 - 3 345 commandes de plus que de clients : certains clients ont commandé plusieurs fois (part à calculer).
 - Les commandes `echouee` et `en_cours` sont conservées mais exclues du chiffre d'affaires.
+  
+## Synthèse de l’exploration 
+- Période exploitable : janvier 2017 à août 2018, avec un pic en novembre 2017.
+- Comportement typique : une commande d’un seul article (90 %), passée une seule fois (96,9 % des clients).
+- Montant : médiane 86,6 R$, très asymétrique, pics aux prix psychologiques.
+- Concentration : São Paulo représente 42 % des commandes, avec les meilleurs délais.
+- Catégories : 72, aucune dominante, des prix moyens très différents.
+- Satisfaction : 59 % de notes 5, environ 13 % de notes 1 ou 2, note moyenne de 2,3 en cas de retard contre 4,3 sinon.
