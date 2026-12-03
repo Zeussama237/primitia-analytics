@@ -1,5 +1,20 @@
+# Environnement et caches Python
 .venv/
-data/raw/
 __pycache__/
+*.pyc
+.pytest_cache/
 .ipynb_checkpoints/
-data/processed/*.db
+.vscode/
+
+# Données : lourdes et parfois confidentielles (à ne pas publier)
+data/raw/
+data/processed/
+data/entreprises/
+
+# Secrets et configuration propre à une installation
+config/utilisateurs.yaml
+config/logos/
+
+# Divers
+.DS_Store
+Thumbs.db
