@@ -1,9 +1,8 @@
 # Primitia
 
 Plateforme décisionnelle et prédictive pour la valorisation des données commerciales des PME
-(commerce, distribution, e-commerce). Projet de stage – CESI École d'Ingénieurs Saint-Nazaire, FISE A3.
+(commerce, distribution, e-commerce). 
 
-Cas de démonstration : jeu de données public **Olist** (e-commerce brésilien, 2016-2018).
 
 ## Ce que fait le projet
 
