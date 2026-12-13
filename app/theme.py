@@ -21,22 +21,30 @@ h1 { font-weight: 650; letter-spacing: -0.015em; font-size: 1.9rem; margin-botto
 h2, h3 { font-weight: 600; letter-spacing: -0.01em; color: #1B2430; }
 hr { border-color: #E6E9EF; }
 
+/* cartes d'indicateurs */
 [data-testid="stMetric"] {
     background: #FFFFFF; border: 1px solid #E6E9EF; border-left: 4px solid %COULEUR%;
     border-radius: 10px; padding: 14px 18px; box-shadow: 0 1px 2px rgba(16,24,40,.05);
 }
 [data-testid="stMetricLabel"] p { color: #5B6675; font-size: .82rem; font-weight: 500; }
-[data-testid="stMetricValue"] { font-size: 1.6rem; font-weight: 650; color: #1B2430; }
+[data-testid="stMetricValue"] { font-size: 1.5rem; font-weight: 650; color: #1B2430; line-height: 1.25; }
+/* un grand nombre ne doit jamais être coupé par des « ... » : il passe à la ligne avant la devise */
+[data-testid="stMetricValue"], [data-testid="stMetricValue"] * {
+    overflow: visible !important; text-overflow: clip !important; white-space: normal !important;
+}
 
+/* barre latérale */
 [data-testid="stSidebar"] { border-right: 1px solid #E6E9EF; }
 [data-testid="stSidebar"] .block-container { padding-top: 1rem; }
 
+/* tableaux, graphiques, boutons */
 [data-testid="stDataFrame"] { border: 1px solid #E6E9EF; border-radius: 10px; overflow: hidden; }
 .stButton > button, .stDownloadButton > button, [data-testid="stFormSubmitButton"] > button {
     border-radius: 8px; font-weight: 600;
 }
 .stCaption, [data-testid="stCaptionContainer"] { color: #667085; }
 
+/* en-tête */
 .bandeau { display: flex; align-items: center; gap: 16px; padding: 4px 0 18px 0; margin-bottom: 18px;
            border-bottom: 2px solid %COULEUR%; }
 .bandeau img { height: 46px; max-width: 160px; object-fit: contain; }
@@ -48,6 +56,7 @@ hr { border-color: #E6E9EF; }
              text-transform: uppercase; color: %COULEUR%; border: 1px solid %COULEUR%;
              border-radius: 999px; padding: 3px 10px; }
 
+/* page de connexion */
 .carte-connexion { text-align: center; margin: 6vh 0 18px 0; }
 .carte-connexion .titre { font-size: 1.9rem; font-weight: 700; color: #1B2430; letter-spacing: -.02em; }
 .carte-connexion .sous { color: #667085; margin-top: 4px; }
