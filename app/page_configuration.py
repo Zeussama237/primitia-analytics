@@ -127,9 +127,9 @@ def _etape_fichier():
             "meta": meta, "cle": f"{cle_liste}_{'|'.join(choisis)}_{feuille}"}
 
 
-def _etape_correspondance(ctx):
-    st.header("2. Correspondance des champs")
-    st.write("Pour chaque champ du dictionnaire, choisis la colonne du fichier qui lui correspond. "
+def _etape_correspondance(ctx, titre="2. Correspondance des champs", source="du fichier"):
+    st.header(titre)
+    st.write(f"Pour chaque champ du dictionnaire, choisis la colonne {source} qui lui correspond. "
              "Les propositions viennent de la détection automatique : vérifie surtout celles marquées "
              "« probable » ou « à vérifier ».")
     df = ctx["df"]
