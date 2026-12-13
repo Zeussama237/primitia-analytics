@@ -7,13 +7,15 @@ import pandas as pd
 import yaml
 from sqlalchemy import create_engine
 
-RACINE = Path(__file__).resolve().parents[2]
+from . import connecteur
+
+RACINE = Path(__file__).resolve().parents[2]  # dossier du projet
 
 OBLIGATOIRES = ["id_commande", "id_client", "date_commande", "montant"]
 FACULTATIFS = ["id_produit", "nom_produit", "nom_client", "categorie", "region", "statut", "frais_port", "mode_paiement",
                "nb_echeances", "note_avis", "date_livraison", "date_livraison_estimee"]
-CHAMPS_CALCUL = ["quantite", "prix_unitaire"]
-SEUIL_RENSEIGNE = 0.5
+CHAMPS_CALCUL = ["quantite", "prix_unitaire"]  # remplacent "montant" s'il n'est pas dans le fichier
+SEUIL_RENSEIGNE = 0.5  # un champ facultatif doit être rempli à au moins 50 % pour être utilisé
 
 MODULES = {
     "Indicateurs clés et segmentation d'achat": [],
@@ -47,7 +49,7 @@ def _lire_csv(chemin, config):
     encodage = config.get("encodage", "utf-8")
     try:
         return pd.read_csv(chemin, sep=sep, encoding=encodage)
-    except UnicodeDecodeError:
+    except UnicodeDecodeError:  # un fichier de la liste peut avoir été enregistré avec un autre encodage
         return pd.read_csv(chemin, sep=sep, encoding="cp1252")
 
 
@@ -104,6 +106,18 @@ def lire_fichiers(config):
     return tout, infos
 
 
+def lire_source(config, dossier):
+    """Source des ventes : fichier(s) CSV/Excel, ou lignes déjà synchronisées depuis la base de l'entreprise."""
+    source = config.get("source") or {}
+    if source.get("type") == "base":
+        brut = connecteur.lignes_pour_import(dossier)
+        if brut is None:
+            raise ErreurImport("Aucune donnée synchronisée pour cette entreprise : lancer d'abord la "
+                               "synchronisation (python -m src.synchro --entreprise <nom>).")
+        return brut, {"fichiers": [f"base {source.get('sgbd', '')}".strip()], "doublons_entre_fichiers": 0}
+    return lire_fichiers(config)
+
+
 def lire_fichier(config):
     """Lecture d'un tableau unique (conservée pour compatibilité)."""
     return lire_fichiers(config)[0]
@@ -142,11 +156,13 @@ def valider(df, config):
     df["date_commande"] = pd.to_datetime(df["date_commande"], format=config.get("format_date"),
                                          errors="coerce")
     df["montant"] = pd.to_numeric(df["montant"], errors="coerce")
+    # Les dates de livraison suivent l'ordre jour/mois de la date de commande (sinon 03/04 serait lu
+    # comme un 4 mars). Leur heure éventuelle peut différer : on lit sans format strict.
     jour_d_abord = str(config.get("format_date") or "").lstrip("%").lower().startswith("d")
     for c in ("date_livraison", "date_livraison_estimee"):
         if c in df.columns:
             df[c] = pd.to_datetime(df[c], errors="coerce", dayfirst=jour_d_abord)
-    for c in ("frais_port", "nb_echeances", "note_avis"):
+    for c in ("frais_port", "nb_echeances", "note_avis", "quantite"):
         if c in df.columns:
             df[c] = pd.to_numeric(df[c], errors="coerce")
 
@@ -174,7 +190,7 @@ def valider(df, config):
 
     rapport["lignes_valides"] = len(df)
     rapport["part_rejetee"] = round(1 - len(df) / rapport["lignes_lues"], 4)
-    rapport["lignes_identiques"] = int(df.duplicated().sum())
+    rapport["lignes_identiques"] = int(df.duplicated().sum())  # signalées, pas supprimées
     rapport["commandes"] = int(df["id_commande"].nunique())
     rapport["clients"] = int(df["id_client"].nunique())
     rapport["periode"] = [str(df["date_commande"].min())[:10], str(df["date_commande"].max())[:10]]
@@ -233,7 +249,10 @@ def construire_pivot(df, config):
     pivot = {"commandes": cmd, "clients": clients}
     cols = ["id_commande", "montant"] + [c for c in ("id_produit", "nom_produit", "frais_port", "categorie") if c in df.columns]
     if len(cols) > 2:
-        lignes = df[cols].rename(columns={"montant": "prix"})
+        extra = ["quantite"] if "quantite" in df.columns else []  # unités vendues sur la ligne
+        lignes = df[cols + extra].rename(columns={"montant": "prix"})
+        if extra:
+            lignes["quantite"] = lignes["quantite"].fillna(1)
         if "categorie" in lignes.columns:
             lignes["categorie"] = lignes["categorie"].fillna("inconnue")
         pivot["lignes_commande"] = lignes
@@ -242,7 +261,8 @@ def construire_pivot(df, config):
 
 def importer(chemin_config, sortie=None):
     config = charger_config(chemin_config)
-    brut, infos = lire_fichiers(config)
+    dossier = Path(sortie) if sortie else RACINE / "data" / "entreprises" / config["nom"]
+    brut, infos = lire_source(config, dossier)
     df, absentes = appliquer_correspondance(brut, config["colonnes"])
     df, rapport = valider(df, config)
     rapport["entreprise"] = config["nom"]
@@ -251,11 +271,11 @@ def importer(chemin_config, sortie=None):
     rapport["modules"] = modules_actifs(df)
     pivot = construire_pivot(df, config)
 
-    dossier = Path(sortie) if sortie else RACINE / "data" / "entreprises" / config["nom"]
     dossier.mkdir(parents=True, exist_ok=True)
     engine = create_engine(f"sqlite:///{(dossier / 'pivot.db').as_posix()}")
     for nom, table in pivot.items():
         table.to_sql(nom, engine, if_exists="replace", index=False)
+    engine.dispose()
     (dossier / "rapport_import.json").write_text(
         json.dumps(rapport, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     return pivot, rapport

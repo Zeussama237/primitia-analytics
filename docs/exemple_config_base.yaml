@@ -1,0 +1,24 @@
+# Exemple : config/ma_pme.yaml  (entreprise dont les ventes sont dans une base de données)
+nom: ma_pme
+devise: €
+source:
+  type: base
+  sgbd: postgresql          # postgresql | mysql | mssql | sqlite
+  hote: bd.ma-pme.fr
+  port: 5432
+  base: ventes
+  utilisateur: primitia_lecture   # compte en LECTURE SEULE créé par l'entreprise
+  table: v_primitia_ventes        # une table ou une vue ; ou bien : requete: "SELECT ... FROM ..."
+  colonne_repere: date_modification   # pour ne relire que les lignes nouvelles ou modifiées
+  cle: [id_ligne]                     # facultatif : identifiant unique d'une ligne (gère les modifications)
+  # PAS de mot de passe ici : python -m src.secrets_entreprise ma_pme
+synchronisation:
+  frequence: jour           # manuel | heure | jour | semaine | mois
+  heure: "00:00"
+colonnes:                   # champ de la plateforme : colonne de la table
+  id_commande: facture
+  id_client: client
+  date_commande: date_vente
+  montant: total
+  categorie: famille
+  id_produit: ref
