@@ -11,15 +11,18 @@ from sqlalchemy import create_engine, inspect
 st.set_page_config(page_title="Primitia, tableau de bord", layout="wide")
 
 RACINE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(RACINE))  
+sys.path.insert(0, str(RACINE))  # pour importer le dossier src
 import analyses as an  # noqa: E402
 from page_configuration import page_configuration  # noqa: E402
 import connexion  # noqa: E402
 import page_comptes  # noqa: E402
+import page_synchronisation  # noqa: E402
 import page_previsions  # noqa: E402
+import page_produits  # noqa: E402
 import theme  # noqa: E402
 from src import marque, referentiels  # noqa: E402
 
+# Porte d'entrée : sans compte connecté, seule la page de connexion est affichée.
 UTILISATEUR = st.session_state.get("utilisateur")
 if UTILISATEUR is None:
     connexion.page_connexion()
@@ -27,6 +30,7 @@ if UTILISATEUR is None:
 EST_DEV = UTILISATEUR["role"] == "developpeur"
 
 
+# --------------------------------------------------------------------------- entreprises et données
 
 def lister_entreprises():
     """Entreprises disponibles : une base pivot par entreprise.
@@ -79,10 +83,12 @@ def bloc_utilisateur():
 
 ENTREPRISES = lister_entreprises()
 if EST_DEV:
+    # Le développeur choisit l'entreprise qu'il regarde.
     NOM = st.sidebar.selectbox("Entreprise", list(ENTREPRISES),
                                index=list(ENTREPRISES).index("olist") if "olist" in ENTREPRISES else 0) \
         if ENTREPRISES else None
 else:
+    # Une entreprise ne voit QUE la sienne : le nom vient du compte, jamais d'un choix à l'écran.
     NOM = UTILISATEUR["entreprise"]
     if NOM not in ENTREPRISES:
         theme.appliquer(marque.COULEUR_DEFAUT, masquer_barre=True)
@@ -107,20 +113,28 @@ def espace(n):
     return an.espace(n)
 
 
+# --------------------------------------------------------------------------- pages générales
+# Elles lisent uniquement les tables génériques du schéma pivot : elles marchent pour toute entreprise.
 
 def phrases(liste):
     for p in liste:
         st.markdown(f"- {an.echapper(p)}")
 
 
+def _complet(n, devise=""):
+    """Nombre en entier, avec des espaces insécables entre les milliers : il ne se coupe jamais au milieu
+    (seul le retour à la ligne avant la devise est possible)."""
+    return f"{an.espace(n).replace(' ', chr(160))} {devise}".strip()
+
+
 def vue_ensemble(c, devise):
     st.title("Vue d'ensemble")
     par_client = c.groupby("id_client")["id_commande"].nunique()
-    k1, k2, k3, k4, k5 = st.columns(5)
-    k1.metric("Chiffre d'affaires", an.montant(c["montant"].sum(), devise))
-    k2.metric("Commandes", an.espace(c["id_commande"].nunique()))
-    k3.metric("Clients", an.espace(c["id_client"].nunique()))
-    k4.metric("Panier médian", an.montant(c["montant"].median(), devise))
+    k1, k2, k3, k4, k5 = st.columns([1.7, 1, 1, 1.2, 1.2])
+    k1.metric("Chiffre d'affaires", _complet(c["montant"].sum(), devise))
+    k2.metric("Commandes", _complet(c["id_commande"].nunique()))
+    k3.metric("Clients", _complet(c["id_client"].nunique()))
+    k4.metric("Panier médian", _complet(c["montant"].median(), devise))
     k5.metric("Clients récurrents", f"{(par_client > 1).mean():.1%}")
 
     m = c.groupby("mois").agg(ca=("montant", "sum")).reset_index()
@@ -224,6 +238,9 @@ def page_satisfaction(c):
                             labels={"note": "Note moyenne", "mois": "Mois"}))
 
 
+# --------------------------------------------------------------------------- pages d'analyses avancées
+# Elles reposent sur des tables produites par les notebooks (segments, scores, tendances). Elles ne
+# sont proposées que si ces tables existent pour l'entreprise choisie.
 
 LIBELLES = {"clients": "Clients", "part_clients": "Part des clients",
             "recence_j": "Récence médiane (jours)", "montant_median": "Montant médian (R$)",
@@ -333,6 +350,7 @@ def page_risque():
     colonnes.append(col_score)
     haut = (te[te[col_risque] == "élevé"].sort_values(col_score, ascending=False)[colonnes]
             .assign(date_commande=lambda x: x["date_commande"].astype(str).str[:10]))
+    # Les identifiants de commande sont illisibles : on décrit chaque commande (produit, région, date).
     haut.insert(0, "commande", an.libelles_commandes(haut, lignes_all, cmd_all, avec_region=False))
     haut["region"] = haut["id_commande"].map(cmd_all.drop_duplicates("id_commande")
                                              .set_index("id_commande")["region"])
@@ -401,14 +419,17 @@ def page_tendances():
                "sous-estime légèrement les mois les plus récents.")
 
 
+# --------------------------------------------------------------------------- navigation
 
-PAGES_GENERALES = ["Vue d'ensemble", "Explorer", "Livraisons", "Satisfaction"]
+PAGES_GENERALES = ["Vue d'ensemble", "Explorer", "Produits et catégories", "Livraisons", "Satisfaction"]
 pages = []
 cmd_all = lignes_all = None
 if ENTREPRISES:
     cmd_all, lignes_all = _donnees(str(DB), json.dumps(MARQUE.get("noms_regions")),
                                    json.dumps(MARQUE.get("noms_categories")))
     pages = ["Vue d'ensemble", "Explorer"]
+    if an.produits_disponibles(lignes_all):
+        pages.append("Produits et catégories")
     pages.append("Prévisions")
     if an.colonne_utile(cmd_all, "delai_livraison_j"):
         pages.append("Livraisons")
@@ -421,9 +442,9 @@ if ENTREPRISES:
     if "tendances_categories" in TABLES:
         pages.append("Tendances")
 if EST_DEV:
-    pages += ["Comptes et marques", "Configurer une entreprise"]
+    pages += ["Comptes et marques", "Configurer une entreprise", "Synchronisation"]
 page = st.sidebar.radio("Page", pages)
-if page not in ("Comptes et marques", "Configurer une entreprise"):
+if page not in ("Comptes et marques", "Configurer une entreprise", "Synchronisation"):
     theme.entete(MARQUE, "Mode développeur" if EST_DEV else "")
 
 if page in PAGES_GENERALES:
@@ -442,6 +463,8 @@ if page in PAGES_GENERALES:
         vue_ensemble(c, DEVISE)
     elif page == "Explorer":
         page_explorer(c, lignes_all, DEVISE)
+    elif page == "Produits et catégories":
+        page_produits.page_produits(c, base, lignes_all, DEVISE)
     elif page == "Livraisons":
         page_livraisons(c)
     elif page == "Satisfaction":
@@ -458,5 +481,7 @@ elif page == "Comptes et marques" and EST_DEV:
     page_comptes.page_comptes(list(ENTREPRISES), UTILISATEUR)
 elif page == "Configurer une entreprise" and EST_DEV:
     page_configuration()
+elif page == "Synchronisation" and EST_DEV:
+    page_synchronisation.page_synchronisation()
 
 bloc_utilisateur()
