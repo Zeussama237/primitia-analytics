@@ -15,6 +15,7 @@ JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"
 MOIS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre",
            "octobre", "novembre", "décembre"]
 
+# clé : (libellé, nature) ; nature "temps" = ordre chronologique, "ordre" = ordre fixe, "cat" = catégories
 DIMENSIONS = {
     "mois": ("Mois", "temps"),
     "trimestre": ("Trimestre", "temps"),
@@ -31,9 +32,11 @@ MESURES = {
     "delai": "Délai de livraison médian (jours)",
     "note": "Note moyenne",
 }
-ADDITIVES = {"ca", "commandes"}
-MIN_COMMANDES = 30
+ADDITIVES = {"ca", "commandes"}  # leur somme a un sens : on peut parler de « part du total »
+MIN_COMMANDES = 30  # un groupe de moins de 30 commandes n'est pas fiable pour une moyenne ou une médiane
 
+
+# --------------------------------------------------------------------------- mise en forme
 
 def espace(n, decimales=0):
     return f"{n:,.{decimales}f}".replace(",", " ")
@@ -61,6 +64,8 @@ def echapper(texte):
 def pourcent(x, signe=False):
     return f"{x:+.0%}" if signe else f"{x:.0%}"
 
+
+# --------------------------------------------------------------------------- préparation
 
 def preparer(cmd):
     """Ajoute les colonnes dérivées (mois, trimestre, jour de la semaine) si elles manquent."""
@@ -156,13 +161,15 @@ def dimensions_disponibles(cmd, lignes):
 
 def mesures_disponibles(cmd, dimension):
     mesures = ["ca", "commandes", "panier", "clients"]
-    if dimension != "categorie":
+    if dimension != "categorie":  # délai et note sont des mesures de commande, pas de ligne
         if colonne_utile(cmd, "delai_livraison_j"):
             mesures.append("delai")
         if colonne_utile(cmd, "note_avis"):
             mesures.append("note")
     return mesures
 
+
+# --------------------------------------------------------------------------- calcul
 
 def calculer(cmd, lignes, dimension, mesure):
     """Valeur de la mesure pour chaque modalité de la dimension.
@@ -203,6 +210,8 @@ def calculer(cmd, lignes, dimension, mesure):
     df["part"] = df["valeur"] / total if mesure in ADDITIVES and total else float("nan")
     return df.reset_index(drop=True)
 
+
+# --------------------------------------------------------------------------- textes
 
 def texte_repartition(df, dimension, mesure, devise=""):
     """Phrases qui décrivent le tableau calculé : tête de classement, concentration, évolution."""
@@ -327,6 +336,8 @@ def faits_satisfaction(cmd):
     return phrases
 
 
+# --------------------------------------------------------------------------- textes de prévision
+
 def textes_previsions(res, serie, horizon, devise="", ajustement=0.0):
     """Phrases de lecture d'une prévision (voir src/prevision.py)."""
     prev = res["prevision"]
@@ -375,4 +386,134 @@ def textes_categories(tab, marche, horizon, devise=""):
     if gros["gain"] > 0:
         phrases.append(f"Plus gros gain attendu en valeur : {gros['categorie']} "
                        f"(+{montant(gros['gain'], devise)} sur la période).")
+    return phrases
+
+
+# --------------------------------------------------------------------------- produits et catégories
+
+JOURS_PRODUIT_RECENT = 90  # un produit mis en vente depuis moins de 90 jours n'est pas jugé « peu vendu »
+MESURES_PRODUIT = {"ca": "Chiffre d'affaires", "quantite": "Quantités vendues"}
+
+
+def produits_disponibles(lignes):
+    """La page Produits et catégories a besoin des lignes de commande et d'un produit ou d'une catégorie."""
+    if lignes is None:
+        return False
+    return colonne_utile(lignes, "id_produit") or colonne_utile(lignes, "nom_produit") \
+        or "categorie" in dimensions_disponibles(None, lignes)
+
+
+def preparer_produits(lignes, cmd):
+    """Lignes des commandes de `cmd`, avec date, mois, quantité, clé et libellé de produit.
+
+    - quantite : unités vendues sur la ligne (1 si l'entreprise n'a pas de quantité : une ligne = un article) ;
+    - _cle : identifiant du produit (à défaut son nom), None si les données n'ont aucun des deux ;
+    - produit : nom lisible (nom le plus fréquent du produit, sinon « Produit » + début du code).
+    """
+    l = lignes.merge(cmd[["id_commande", "date_commande", "mois"]], on="id_commande")
+    l["quantite"] = pd.to_numeric(l["quantite"], errors="coerce").fillna(1.0) if "quantite" in l.columns else 1.0
+    if colonne_utile(l, "id_produit"):
+        l["_cle"] = l["id_produit"].astype("string")
+    elif colonne_utile(l, "nom_produit"):
+        l["_cle"] = l["nom_produit"].astype("string")
+    else:
+        l["_cle"] = pd.Series([None] * len(l), index=l.index, dtype="string")
+        l["produit"] = None
+        return l
+    noms = {}
+    if colonne_utile(l, "nom_produit"):
+        paires = (l.dropna(subset=["_cle", "nom_produit"]).groupby(["_cle", "nom_produit"]).size()
+                  .reset_index(name="n").sort_values("n", ascending=False).drop_duplicates("_cle"))
+        noms = dict(zip(paires["_cle"], paires["nom_produit"].astype(str)))
+    cles = l["_cle"].dropna().unique()
+    libelles = {k: noms.get(k) or f"Produit {str(k)[:8]}" for k in cles}
+    l["produit"] = l["_cle"].map(libelles)
+    return l
+
+
+def filtrer_categories(l, categories):
+    if categories and "categorie" in l.columns:
+        return l[l["categorie"].isin(categories)]
+    return l
+
+
+def resume_produits(l):
+    """Un produit par ligne : chiffre d'affaires, quantités, commandes, première vente."""
+    l = l.dropna(subset=["_cle"])
+    if l.empty:
+        return pd.DataFrame(columns=["_cle", "produit", "categorie", "ca", "quantite", "commandes",
+                                     "premiere_vente"])
+    agg = {"produit": ("produit", "first"), "ca": ("prix", "sum"), "quantite": ("quantite", "sum"),
+           "commandes": ("id_commande", "nunique"), "premiere_vente": ("date_commande", "min")}
+    if "categorie" in l.columns:
+        agg["categorie"] = ("categorie", "first")
+    df = l.groupby("_cle").agg(**agg)
+    if "categorie" not in df.columns:
+        df["categorie"] = None
+    return df.reset_index()
+
+
+def premieres_ventes(l):
+    """Date de la première vente de chaque produit, sur tout l'historique : {clé: date}."""
+    return l.dropna(subset=["_cle"]).groupby("_cle")["date_commande"].min()
+
+
+def classer_produits(resume, mesure="ca", nombre=10, plus_vendus=True, date_fin=None, exclure_recents=True):
+    """Palmarès des produits. Pour les moins vendus, les produits trop récents sont écartés si demandé
+    (ils n'ont pas eu le temps de se vendre) : `resume` doit alors contenir `premiere_vente`."""
+    df = resume
+    if not plus_vendus and exclure_recents and date_fin is not None and "premiere_vente" in df.columns:
+        limite = pd.Timestamp(date_fin) - pd.Timedelta(days=JOURS_PRODUIT_RECENT)
+        df = df[df["premiere_vente"] <= limite]
+    df = df.sort_values([mesure, "produit"], ascending=[not plus_vendus, True])
+    return df.head(nombre).reset_index(drop=True)
+
+
+def par_categorie(l):
+    """Chiffre d'affaires, quantités, commandes et nombre de produits par catégorie."""
+    if "categorie" not in l.columns:
+        return pd.DataFrame()
+    g = l.dropna(subset=["categorie"]).groupby("categorie")
+    df = pd.DataFrame({"ca": g["prix"].sum(), "quantite": g["quantite"].sum(),
+                       "commandes": g["id_commande"].nunique(), "produits": g["_cle"].nunique()})
+    df["part_ca"] = df["ca"] / df["ca"].sum() if df["ca"].sum() else float("nan")
+    return df.sort_values("ca", ascending=False).rename_axis("categorie").reset_index()
+
+
+def evolution_mensuelle(l, mesure="ca"):
+    colonne = "prix" if mesure == "ca" else "quantite"
+    return l.groupby("mois")[colonne].sum().reset_index().rename(columns={colonne: "valeur"})
+
+
+def texte_produits(l, total_ca, categories, resume, devise="", nombre=10, date_fin=None):
+    """Phrases décrivant la sélection (catégories choisies) : poids, produits phares et peu vendus."""
+    phrases = []
+    ca, unites = float(l["prix"].sum()), float(l["quantite"].sum())
+    portee, verbe = (f"Les catégories choisies ({', '.join(categories)})", "représentent") if categories \
+        else ("L'ensemble des ventes", "représente")
+    p = f"{portee} {verbe} {montant(ca, devise)} de chiffre d'affaires et {espace(unites)} unités vendues"
+    if categories and total_ca:
+        p += f", soit {pourcent(ca / total_ca)} du chiffre d'affaires total"
+    if len(resume):
+        p += f", sur {espace(len(resume))} produits"
+    phrases.append(p + ".")
+    if resume.empty:
+        return phrases
+    top_ca = classer_produits(resume, "ca", 1).iloc[0]
+    top_q = classer_produits(resume, "quantite", 1).iloc[0]
+    phrases.append(f"Le produit qui rapporte le plus est « {top_ca['produit']} » "
+                   f"({montant(top_ca['ca'], devise)}, {espace(top_ca['quantite'])} unités).")
+    if top_q["produit"] != top_ca["produit"]:
+        phrases.append(f"Le plus vendu en quantités est « {top_q['produit']} » "
+                       f"({espace(top_q['quantite'])} unités, {montant(top_q['ca'], devise)}).")
+    bas = classer_produits(resume, "ca", 1, plus_vendus=False, date_fin=date_fin)
+    if len(bas):
+        b = bas.iloc[0]
+        phrases.append(f"Le produit qui rapporte le moins, parmi ceux en vente depuis plus de "
+                       f"{JOURS_PRODUIT_RECENT} jours, est « {b['produit']} » "
+                       f"({montant(b['ca'], devise)}, {espace(b['quantite'])} unités).")
+    if len(resume) >= 20 and ca:
+        part = resume.nlargest(nombre, "ca")["ca"].sum() / resume["ca"].sum()
+        phrases.append(f"Les {nombre} premiers produits réalisent {pourcent(part)} du chiffre d'affaires "
+                       f"de la sélection.")
     return phrases
